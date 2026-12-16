@@ -1,0 +1,27 @@
+[Unit]
+Description=Tym — Self-Hosted Telegram Time-Blocking & Productivity Service
+Documentation=file:///opt/tym/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tym
+Group=tym
+WorkingDirectory=/opt/tym
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/opt/tym/.env
+ExecStart=/opt/tym/.venv/bin/tym
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+# Hardening (adjust ReadWritePaths if you move DB_PATH outside /opt/tym/data)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/tym/data
+
+[Install]
+WantedBy=multi-user.target

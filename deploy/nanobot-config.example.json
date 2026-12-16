@@ -1,0 +1,16 @@
+{
+  "tools": {
+    "mcpServers": {
+      "tym": {
+        "command": "/opt/tym/.venv/bin/tym-mcp",
+        "args": [],
+        "env": {
+          "DB_PATH": "/opt/tym/data/tym.db",
+          "TZ": "Asia/Jakarta",
+          "TELEGRAM_BOT_TOKEN": "PASTE_YOUR_BOT_TOKEN",
+          "TELEGRAM_CHAT_ID": "PASTE_YOUR_CHAT_ID"
+        }
+      }
+    }
+  }
+}
