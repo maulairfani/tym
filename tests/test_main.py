@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from tym import __version__
 from tym.config import Settings
+from tym.db import SCHEMA_VERSION
 from tym.main import create_app, telegram_polling_loop
 from tym.service import TymService
 
@@ -35,7 +36,7 @@ def test_health_endpoint(service: TymService):
         assert body["status"] == "ok"
         assert body["service"] == "tym"
         assert body["version"] == __version__
-        assert body["schema_version"] == 1
+        assert body["schema_version"] == SCHEMA_VERSION
         assert body["date"] == "2026-12-16"
         assert body["time_wib"].startswith("2026-12-16T10:00:00")
         assert body["timezone"] == "Asia/Jakarta"

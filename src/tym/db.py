@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any
 
 # Bump when the SQLite schema changes; stored in PRAGMA user_version.
-SCHEMA_VERSION = 1
+# v1: time_blocks, inbox_items, daily_logs, routine_templates
+# v2: + chat_messages (built-in AI conversation history)
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS time_blocks (
@@ -53,6 +55,16 @@ CREATE TABLE IF NOT EXISTS routine_templates (
     end_time TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1
 );
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages(chat_id, id);
 """
 
 # Seeded once (when routine_templates is empty). Day 0=Monday .. 6=Sunday.
@@ -328,6 +340,58 @@ class Database:
                 )
             row = c.execute("SELECT * FROM daily_logs WHERE log_date = ?", (log_date,)).fetchone()
             return dict(row)
+
+    # ----------------------------------------------------------- chat history
+    def add_chat_message(
+        self,
+        chat_id: str | int,
+        role: str,
+        content: str,
+        *,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict[str, Any]:
+        with self._using(conn) as c:
+            cursor = c.execute(
+                "INSERT INTO chat_messages (chat_id, role, content) VALUES (?, ?, ?)",
+                (str(chat_id), role, content),
+            )
+            row = c.execute(
+                "SELECT * FROM chat_messages WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+            return dict(row)
+
+    def get_chat_messages(
+        self,
+        chat_id: str | int,
+        limit: int = 12,
+        *,
+        conn: sqlite3.Connection | None = None,
+    ) -> list[dict[str, Any]]:
+        with self._using(conn) as c:
+            rows = c.execute(
+                """
+                SELECT * FROM (
+                    SELECT * FROM chat_messages
+                    WHERE chat_id = ?
+                    ORDER BY id DESC
+                    LIMIT ?
+                ) ORDER BY id ASC
+                """,
+                (str(chat_id), int(limit)),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def clear_chat_history(
+        self,
+        chat_id: str | int,
+        *,
+        conn: sqlite3.Connection | None = None,
+    ) -> int:
+        with self._using(conn) as c:
+            cursor = c.execute(
+                "DELETE FROM chat_messages WHERE chat_id = ?", (str(chat_id),)
+            )
+            return int(cursor.rowcount)
 
     # ------------------------------------------------------- routine templates
     def routine_templates_for_day(

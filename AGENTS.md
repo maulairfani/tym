@@ -5,10 +5,12 @@ and invariants that future sessions must preserve.
 
 ## Project
 
-Tym is a self-hosted personal time-blocking service on a Linux VPS. `nanobot` calls
-deterministic MCP tools; Telegram delivers proactive nudges, inline-button actions,
-slash commands, and live-updating PNG timeline cards. All dates/times/cron use
-`Asia/Jakarta` (WIB, UTC+7). Standalone v1: no external calendar sync.
+Tym is a self-hosted personal time-blocking service on a Linux VPS. Its Telegram bot
+(Timo) has a **built-in AI chat** (OpenAI-compatible tool-calling) plus deterministic
+proactive nudges, inline-button actions, slash commands, and live-updating PNG cards.
+External agents (`nanobot`, etc.) can also call the same deterministic core via MCP.
+All dates/times/cron use `Asia/Jakarta` (WIB, UTC+7). Standalone v1: no external
+calendar sync.
 
 Stack: Python 3.12 (`.python-version`), `uv`, SQLite (`data/tym.db`), FastAPI +
 uvicorn, `mcp` **pinned `<2`** (mcp 2.x renamed `FastMCP` to `MCPServer`; do not
@@ -18,7 +20,7 @@ bump without migrating), APScheduler 3.x (`<4`), Pillow, httpx.
 
 ```bash
 uv sync --extra dev --python 3.12   # rebuild editable install + deps
-uv run pytest                       # full test suite (70+ tests)
+uv run pytest                       # full test suite (80+ tests)
 uv run ruff check src tests         # lint (line-length 100, target py312)
 uv run tym                          # FastAPI + scheduler + Telegram polling
 uv run tym-mcp                      # stdio MCP server for nanobot
@@ -34,7 +36,8 @@ Generated/ignored files: `.venv/`, `data/tym.db*`, `tests/sample_card.png`, cach
   `BASE_DIR`, `now()`, `today()`, `db_file()`. Relative `DB_PATH` is anchored at
   the project root (not cwd), so stdio MCP launched by nanobot finds the same DB.
 - `src/tym/db.py` — `Database` (short-lived SQLite connections, WAL,
-  `foreign_keys=ON`, busy timeout), 4-table schema, query helpers, template seed,
+  `foreign_keys=ON`, busy timeout), schema (time_blocks, inbox_items, daily_logs,
+  routine_templates, chat_messages), query helpers, template seed,
   `SCHEMA_VERSION` + `PRAGMA user_version`.
 - `src/tym/models.py` — enums (`StrEnum`) and Pydantic models used for serialization.
 - `src/tym/scheduling.py` — pure time rules (strict HH:MM, 07:00–23:00, overlap,
@@ -46,9 +49,15 @@ Generated/ignored files: `.venv/`, `data/tym.db*`, `tests/sample_card.png`, cach
 - `src/tym/renderer.py` — Pillow card renderer + font loading + Indonesian dates.
 - `src/tym/telegram_client.py` — async httpx Bot API wrapper, keyboards,
   `escape_markdown` (legacy Markdown), `TelegramError`.
-- `src/tym/callbacks.py` — inline callback router, slash commands, `process_update`
-  (chat allowlist). `callback_data` formats live here; keyboards also live in
-  `scheduler.py`.
+- `src/tym/callbacks.py` — inline callback router, slash commands (including
+  `/reset`/`/clear`), `process_update(update, service, ai=None)` (chat allowlist; free
+  text routed to built-in AI). `callback_data` formats live here; keyboards also live
+  in `scheduler.py`.
+- `src/tym/ai.py` — `TymAI`: OpenAI-compatible Chat Completions client + tool-calling
+  loop over the 7 deterministic service operations, system prompt with current WIB
+  time, per-chat SQLite history, plain-text replies. Only parses language; never
+  duplicates scheduling/DB logic. OpenCode Go endpoints need `x-opencode-session`
+  header (added automatically when `opencode.ai` is in `LLM_BASE_URL`).
 - `src/tym/scheduler.py` — 3 touchpoints + `scheduler_tick` + `create_scheduler`.
 - `src/tym/mcp_server.py` — 7 FastMCP tools (`get_agenda`, `create_block`,
   `shift_or_resize_block`, `update_block_status`, `capture_inbox`, `list_inbox`,
@@ -83,14 +92,17 @@ Generated/ignored files: `.venv/`, `data/tym.db*`, `tests/sample_card.png`, cach
 
 ## Database / schema versioning
 
-- Tables: `time_blocks`, `inbox_items`, `daily_logs`, `routine_templates` (exact schema
-  in spec; avoid extra tables unless necessary).
+- Tables: `time_blocks`, `inbox_items`, `daily_logs`, `routine_templates`, plus
+  v2 `chat_messages` (id, chat_id, role, content, created_at; index chat_id,id) for
+  built-in AI history.
 - Seed `routine_templates` only when table is empty: Mon–Fri 09:00–12:00 & 13:30–17:00
   work, Mon–Fri 20:00–21:30 deep work side project, Sat 08:00–11:00 deep work,
   Sun 08:00–10:00 personal weekly review.
-- `SCHEMA_VERSION = 1` is stored in SQLite `PRAGMA user_version`. `init_schema()`
-  stamps fresh/pre-versioned DBs to current and raises if DB `user_version` >
-  `SCHEMA_VERSION`. Bump `SCHEMA_VERSION` on any schema change and document it.
+- `SCHEMA_VERSION = 2` is stored in SQLite `PRAGMA user_version` (v1 core tables, v2
+  adds `chat_messages`). `init_schema()` runs `CREATE TABLE IF NOT EXISTS`, seeds
+  templates, stamps older DBs to current (additive migrations), and raises if DB
+  `user_version` > `SCHEMA_VERSION`. Bump `SCHEMA_VERSION` on any schema change and
+  document it; additive changes still need a migration test (v1→v2 test exists).
 - SQLite `CURRENT_TIMESTAMP` is UTC; ordering uses `created_at ASC, id ASC`.
 - `daily_logs` flags: `is_locked`, `morning_sent`, `evening_sent`,
   `card_message_id`, `reflection_note`.
@@ -132,9 +144,14 @@ for card sync, so nanobot's MCP config must pass `TELEGRAM_BOT_TOKEN`,
   `blk:start:{id}`, `blk:done:{id}`, `blk:snooze15:{id}`, `blk:trim45:{id}`,
   `blk:skip:{id}`, `inbox:list`, `inbox:weekend` (next Saturday 30m slots from 09:00;
   if Saturday >=12:00 jump +7 days).
+- Built-in AI chat: free text from allowed chat → `TymAI.handle_message` →
+  `chat_messages` history + system prompt (WIB now) → LLM tool calls to the 7 service
+  operations → plain-text reply sent with `parse_mode=None`. LLM error sends a short
+  Indonesian fallback; callbacks/slash never use the LLM. Requires `LLM_API_KEY`;
+  `/health` reports `ai_configured`. `/reset` / `/clear` delete chat history.
 - Slash commands (no LLM): `/today`
   (new photo + update `card_message_id`), `/now` (active + remaining minutes, else
-  next upcoming), `/inbox` (numbered with IDs), `/start`/`/help`.
+  next upcoming), `/inbox` (numbered with IDs), `/reset`/`/clear`, `/start`/`/help`.
 - Callback data must stay ≤64 bytes. Dynamic text uses legacy Markdown, so escape
   title/content with `escape_markdown`. Captions max 1024 chars, messages 4096.
 
@@ -165,20 +182,22 @@ for card sync, so nanobot's MCP config must pass `TELEGRAM_BOT_TOKEN`,
   app lifespan. Do not call `streamable_http_app()` separately expecting its own
   lifespan. Local clients must use Host `127.0.0.1:<port>` (DNS rebinding protection
   rejects e.g. `testserver`; tests set the Host header).
-- `main.create_app(settings, service=..., enable_mcp_http=..., enable_scheduler=...,
-  enable_telegram=...)` is injectable for tests. Module import creates `data/tym.db`
-  due to module-level `app = create_app()` (ignored by git).
+- `main.create_app(settings, service=..., ai=..., enable_mcp_http=...,
+  enable_scheduler=..., enable_telegram=...)` is injectable for tests; when `ai` is
+  omitted it builds `TymAI(service, settings=resolved)`. Module import creates
+  `data/tym.db` due to module-level `app = create_app()` (ignored by git). Polling and
+  webhook pass `app.state.ai` into `process_update`; lifespan closes the AI HTTP client.
 - `scheduler_tick(service, now)` and scheduler `run_*` accept explicit `now` (WIB).
   Tests use `set_now(service, dt)` / `service._clock`; service `today()` follows clock.
   Service methods use `BEGIN IMMEDIATE` transactions for conflict-checked writes.
 
 ## Versioning & git rules (important)
 
-- SemVer; current version **0.1.0**, single source of truth `__version__` in
+- SemVer; current version **0.2.0**, single source of truth `__version__` in
   `src/tym/__init__.py`. `pyproject.toml` uses Hatch dynamic version from that file —
   never hardcode version anywhere else (FastAPI, MCP, health all import `__version__`).
 - Runtime surfaces: `tym --version` / `tym-mcp --version`, `/health` (`version`,
-  `schema_version`), `/` (`version`), OpenAPI `info.version`, MCP
+  `schema_version`, `ai_configured`), `/` (`version`), OpenAPI `info.version`, MCP
   `serverInfo.version`, package metadata.
 - Keep `CHANGELOG.md` (Keep a Changelog) updated for user-visible changes; add under
   `[Unreleased]`, move on release. After bumping `__version__`, reinstall the
@@ -188,14 +207,20 @@ for card sync, so nanobot's MCP config must pass `TELEGRAM_BOT_TOKEN`,
   - patch = backward-compatible fixes,
   - minor (0.x can break) = features/breaking changes,
   - major (1.0+) = breaking public contracts (MCP schema, callback data, routes).
-- Releases are committed and annotated-tagged `vX.Y.Z`. Current local state:
-  `v0.1.0` tag points to implementation commit `6baaec4` on `main`; repo has **not**
-  been pushed to origin. Do not push to `main` unless the owner explicitly asks.
+- Releases are committed and annotated-tagged `vX.Y.Z` (`v0.1.0`, `v0.1.1`, `v0.2.0`
+  exist; repo is pushed to origin). Do not push to `main` unless the owner explicitly
+  asks. Deploy target on this VPS: `/opt/tym` on port **8770** (8765/8766/8768 are
+  nanobot WebUIs), systemd `tym.service` as user `tym`, DB `/opt/tym/data/tym.db`
+  owned `tym:tym`; `/opt/tym/.env` is `640 root:tym` and holds Telegram + LLM creds
+  (never print them; current bot is Timo `@timo294bot`, chat id prefilled).
 - Keep `README.md` (setup, env, MCP/nanobot config, systemd, versioning policy) and
   this file in sync when behavior/workflow changes. Systemd unit targets `/opt/tym`,
   user `tym`, `/opt/tym/.venv/bin/tym`, writes limited to `/opt/tym/data`.
   Nanobot config template is `deploy/nanobot-config.example.json` (merge under
   `tools.mcpServers.tym` in `~/.nanobot/config.json`).
+- `httpx`/`httpcore` loggers are capped at WARNING in `telegram_client.py`/`ai.py`
+  because httpx INFO request lines can leak bot tokens; keep that protection.
 - Always run `uv run pytest` and `uv run ruff check src tests` after changes; add tests
-  alongside behavior changes (use `FakeTelegram` rather than real Telegram). Do not
-  make live Telegram API calls or commit `.env`/DB. No unrelated formatting churn.
+  alongside behavior changes (use `FakeTelegram` and `httpx.MockTransport`, never real
+  Telegram/LLM calls in tests). Do not make live Telegram API calls or commit
+  `.env`/DB. No unrelated formatting churn.

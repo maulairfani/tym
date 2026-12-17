@@ -60,6 +60,7 @@ class FakeTelegram:
             text=text,
             chat_id=chat_id,
             reply_markup=reply_markup,
+            parse_mode=parse_mode,
             message_id=message_id,
         )
         return {"message_id": message_id, "chat": {"id": chat_id}, "text": text}

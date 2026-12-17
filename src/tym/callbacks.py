@@ -139,7 +139,7 @@ async def _edit_text(
 
 
 async def _send_message(
-    service: TymService, chat_id: Any, text: str
+    service: TymService, chat_id: Any, text: str, *, parse_mode: str | None = "Markdown"
 ) -> dict[str, Any]:
     if not service.telegram.configured:
         return {
@@ -151,6 +151,7 @@ async def _send_message(
         await service.telegram.send_message(
             text,
             chat_id=chat_id or service.settings.telegram_chat_id,
+            parse_mode=parse_mode,
         )
     except TelegramError as exc:
         logger.warning("sendMessage failed: %s", exc)
@@ -454,14 +455,26 @@ async def handle_slash_command(
         result = await _send_message(service, chat_id, message)
         return {**result, "command": "/inbox", "items": items}
 
+    if command in ("/reset", "/clear"):
+        cleared = service.db.clear_chat_history(str(chat_id))
+        result = await _send_message(
+            service,
+            chat_id,
+            f"🧹 Riwayat chat AI dihapus ({cleared} pesan).",
+            parse_mode=None,
+        )
+        return {**result, "command": command, "cleared": cleared}
+
     if command in ("/start", "/help"):
         message = (
-            "👋 *Tym* — asisten time-blocking kamu.\n\n"
+            "👋 *Timo* — asisten time-blocking kamu.\n\n"
             "Perintah langsung:\n"
             "/today — kirim kartu timeline hari ini\n"
             "/now — blok aktif atau berikutnya\n"
-            "/inbox — daftar inbox aktif\n\n"
-            "Untuk menjadwalkan/mengubah blok, ngobrol natural lewat nanobot."
+            "/inbox — daftar inbox aktif\n"
+            "/reset — hapus riwayat chat AI\n\n"
+            "Chat bebas langsung ke Timo untuk atur jadwal, atau pakai tombol "
+            "inline di kartu & nudge."
         )
         result = await _send_message(service, chat_id, message)
         return {**result, "command": command}
@@ -481,7 +494,9 @@ def _chat_allowed(chat_id: Any, service: TymService) -> bool:
     return chat_id is not None and str(chat_id) == expected
 
 
-async def process_update(update: dict[str, Any], service: TymService) -> dict[str, Any]:
+async def process_update(
+    update: dict[str, Any], service: TymService, ai: Any | None = None
+) -> dict[str, Any]:
     """Process one Telegram update (message or callback_query)."""
     if not isinstance(update, dict):
         return {"ok": False, "error": "invalid_update"}
@@ -500,5 +515,34 @@ async def process_update(update: dict[str, Any], service: TymService) -> dict[st
         text = message.get("text") or ""
         if isinstance(text, str) and text.startswith("/"):
             return await handle_slash_command(text, chat_id, service)
-        return {"ok": True, "ignored": True}
+        clean_text = text.strip() if isinstance(text, str) else ""
+        if clean_text and ai is not None and getattr(ai, "configured", False):
+            try:
+                result = await ai.handle_message(chat_id, clean_text)
+            except Exception as exc:  # keep polling/webhook alive on AI hiccups
+                logger.exception("AI chat handling failed")
+                result = {"ok": False, "error": "ai_error", "message": str(exc)}
+            if result.get("ok"):
+                reply = str(result.get("reply") or "").strip() or (
+                    "Maaf, aku belum bisa membalas itu."
+                )
+                sent = await _send_message(
+                    service, chat_id, reply, parse_mode=None
+                )
+            else:
+                logger.warning(
+                    "AI chat failed: %s", result.get("message") or result.get("error")
+                )
+                sent = await _send_message(
+                    service,
+                    chat_id,
+                    "Maaf, AI-nya lagi nggak bisa dihubungi. Coba lagi sebentar ya.",
+                    parse_mode=None,
+                )
+            return {**result, "sent": bool(sent.get("ok")), "send_result": sent}
+        return {
+            "ok": True,
+            "ignored": True,
+            "reason": "ai_not_configured" if clean_text else "empty_message",
+        }
     return {"ok": True, "ignored": True}

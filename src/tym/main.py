@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from . import __version__
 from . import mcp_server as mcp_module
+from .ai import TymAI
 from .callbacks import process_update
 from .config import Settings, get_settings
 from .db import Database
@@ -23,8 +24,10 @@ from .telegram_client import TelegramClient, TelegramError
 logger = logging.getLogger(__name__)
 
 
-async def telegram_polling_loop(service: TymService) -> None:
-    """Long-poll Telegram getUpdates and dispatch commands/callbacks."""
+async def telegram_polling_loop(
+    service: TymService, ai: TymAI | None = None
+) -> None:
+    """Long-poll Telegram getUpdates and dispatch commands/callbacks/chat."""
     offset: int | None = None
     logger.info("Telegram polling loop started")
     while True:
@@ -46,7 +49,7 @@ async def telegram_polling_loop(service: TymService) -> None:
             if isinstance(update_id, int):
                 offset = update_id + 1
             try:
-                await process_update(update, service)
+                await process_update(update, service, ai)
             except Exception:
                 logger.exception("Failed to process Telegram update %s", update_id)
         if not updates:
@@ -57,6 +60,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     service: TymService | None = None,
+    ai: TymAI | None = None,
     enable_mcp_http: bool = True,
     enable_scheduler: bool = True,
     enable_telegram: bool = True,
@@ -73,11 +77,14 @@ def create_app(
         service = TymService(db, resolved, telegram)
     else:
         resolved = service.settings
+    if ai is None:
+        ai = TymAI(service, settings=resolved)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.service = service
         app.state.settings = resolved
+        app.state.ai = ai
 
         mcp_context = None
         if enable_mcp_http:
@@ -110,7 +117,7 @@ def create_app(
                         )
                 else:
                     polling_task = asyncio.create_task(
-                        telegram_polling_loop(service),
+                        telegram_polling_loop(service, ai),
                         name="tym-telegram-polling",
                     )
                     app.state.polling_task = polling_task
@@ -125,6 +132,11 @@ def create_app(
                     await polling_task
             if scheduler is not None:
                 scheduler.shutdown(wait=False)
+            close_ai = getattr(ai, "close", None)
+            if callable(close_ai):
+                close_ai_result = close_ai()
+                if asyncio.iscoroutine(close_ai_result):
+                    await close_ai_result
             await service.telegram.close()
             if mcp_context is not None:
                 await mcp_context.__aexit__(None, None, None)
@@ -137,6 +149,7 @@ def create_app(
     )
     app.state.service = service
     app.state.settings = resolved
+    app.state.ai = ai
 
     @app.get("/")
     async def root() -> dict:
@@ -162,6 +175,7 @@ def create_app(
             "timezone": resolved.tz,
             "telegram_mode": resolved.telegram_mode,
             "telegram_configured": svc.telegram.configured,
+            "ai_configured": bool(getattr(app.state.ai, "configured", False)),
             "scheduler_running": bool(scheduler and scheduler.running),
         }
 
@@ -172,7 +186,7 @@ def create_app(
         except Exception:
             return JSONResponse({"ok": False, "error": "invalid_json"}, status_code=400)
         try:
-            await process_update(update, app.state.service)
+            await process_update(update, app.state.service, app.state.ai)
         except Exception:
             logger.exception("Webhook update processing failed")
         return JSONResponse({"ok": True})

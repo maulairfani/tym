@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+### Added
+
+- Built-in Timo AI chat: free-text Telegram messages are handled inside Tym via an
+  OpenAI-compatible Chat Completions endpoint with tool calling against the same 7
+  deterministic operations (`src/tym/ai.py`). No external agent (nanobot) is required
+  for natural-language scheduling.
+- Conversation history persisted per chat in the new `chat_messages` table
+  (DB schema v2, `SCHEMA_VERSION = 2`), bounded by `AI_HISTORY_LIMIT`; `/reset` and
+  `/clear` slash commands clear history.
+- LLM configuration: `LLM_API_KEY`, `LLM_BASE_URL` (default OpenCode Go
+  `https://opencode.ai/zen/go/v1`), `LLM_MODEL` (default `deepseek-v4.1-flash`),
+  `LLM_TIMEOUT_SECONDS`, `AI_HISTORY_LIMIT`. OpenCode Go session affinity header is
+  added automatically. `/health` exposes `ai_configured`.
+- Guardrails in the built-in AI: always read agenda before planning, never overwrite
+  conflicts (returns `conflicting_block` + `suggested_slots` to the model), plain-text
+  casual Indonesian replies, graceful fallback when the LLM endpoint fails.
+- Tests for AI direct replies, history limits, tool calling (create/conflict/multiple
+  calls/malformed args), max iterations, API errors, routing, `/reset`, and v1→v2 DB
+  migration.
+
 ## [0.1.1] - 2026-12-17
 
 ### Fixed
@@ -50,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scheduler touchpoints, callbacks, slash commands, Telegram request encoding,
   FastAPI endpoints, MCP schemas/tools, renderer output, and versioning.
 
-[Unreleased]: https://github.com/maulairfani/tym/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/maulairfani/tym/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/maulairfani/tym/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/maulairfani/tym/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/maulairfani/tym/releases/tag/v0.1.0

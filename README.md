@@ -1,15 +1,19 @@
 # Tym — Self-Hosted Telegram Time-Blocking & Productivity Service
 
 Tym is a lightweight, deterministic personal time-blocking service for a Linux VPS.
-An AI agent (`nanobot`) talks to Tym over **MCP**, while Telegram handles proactive
-nudges, inline-button actions, slash commands, and live-updating PNG timeline cards
-without LLM roundtrips.
+Its Telegram bot (**Timo**) has a built-in AI chat for natural language scheduling plus
+proactive nudges, inline-button actions, slash commands, and live-updating PNG timeline
+cards. External agents (`nanobot`, etc.) can also drive the same deterministic core
+over **MCP**.
 
 - **Deterministic core:** overlap checks, free-slot suggestions, shifting/trimming,
   status transitions, and scheduler ticks are plain Python + SQLite (no LLM in the loop).
+  The built-in AI only parses language and calls these deterministic tools.
 - **Timezone:** all dates, cron triggers, and cards use `Asia/Jakarta` (WIB, UTC+7).
-- **Hybrid Telegram UX:** natural language → `nanobot` → MCP tools; routine buttons
-  (`Start`, `+15m`, `Jadi 45m`, `Skip`, `Lock Day`, `Rollover`, …) execute directly.
+- **Hybrid Telegram UX:** free-text chat → built-in Timo AI (OpenAI-compatible
+  tool-calling) → same 7 deterministic tools; routine buttons (`Start`, `+15m`,
+  `Jadi 45m`, `Skip`, `Lock Day`, `Rollover`, …) and slash commands execute directly
+  without LLM roundtrips.
 - **Live PNG card:** Pillow renders a 900×1150px dark-slate timeline in well under
   100ms and updates the same Telegram photo in place via `editMessageMedia`.
 - **Standalone v1:** no external calendar sync. SQLite at `data/tym.db` with WAL.
@@ -34,7 +38,8 @@ tym/
 │   ├── scheduling.py        # Overlap, free windows, suggestion, shift/trim
 │   ├── renderer.py          # Pillow PNG timeline card (900×1150)
 │   ├── telegram_client.py   # Async httpx Telegram Bot API wrapper
-│   ├── callbacks.py         # Inline callback router + slash commands
+│   ├── callbacks.py         # Inline callback router + slash commands + AI routing
+│   ├── ai.py                # Built-in Timo AI chat (OpenAI-compatible tool calling)
 │   ├── scheduler.py         # Morning / T-10m / Evening proactive engine
 │   ├── mcp_server.py        # FastMCP server (7 tools, stdio/HTTP/SSE)
 │   ├── service.py           # Shared orchestration + live card sync
@@ -61,7 +66,7 @@ uv run tym
 - the APScheduler 1-minute tick (Morning 08:00, T-10m nudges, Evening 21:45 WIB)
 - the Telegram long-polling loop (default; no public HTTPS required)
 
-`tym --version` and `tym-mcp --version` print the installed version (currently `0.1.1`).
+`tym --version` and `tym-mcp --version` print the installed version (currently `0.2.0`).
 
 Health check: `curl http://127.0.0.1:8765/health`
 
@@ -90,6 +95,17 @@ Default `routine_templates` (editable in the DB):
 | `TZ` | `Asia/Jakarta` | All scheduling uses this timezone |
 | `MORNING_PING_TIME` | `08:00` | Morning Lock-in once per day at/after this WIB time |
 | `EVENING_PING_TIME` | `21:45` | Evening Shutdown once per day at/after this WIB time |
+| `LLM_API_KEY` | – | API key for the built-in Timo AI (OpenAI-compatible Chat Completions) |
+| `LLM_BASE_URL` | `https://opencode.ai/zen/go/v1` | OpenAI-compatible base URL; `/chat/completions` is appended |
+| `LLM_MODEL` | `deepseek-v4.1-flash` | Model name; an `opencode-go/` prefix is stripped automatically |
+| `LLM_TIMEOUT_SECONDS` | `60` | Timeout per LLM request |
+| `AI_HISTORY_LIMIT` | `12` | Number of recent chat messages sent as context (stored in `chat_messages`) |
+
+For OpenCode Go endpoints, Tym automatically adds the required
+`x-opencode-session` header. Any OpenAI-compatible provider (OpenAI, local vLLM,
+Ollama OpenAI API, etc.) can be used by setting `LLM_BASE_URL`, `LLM_MODEL`, and
+`LLM_API_KEY`. Leave `LLM_API_KEY` empty to disable AI chat; callbacks/slash/MCP keep
+working.
 
 Relative `DB_PATH` values are resolved against the project root, so the stdio MCP
 server finds the same database even when nanobot launches it from another directory.
@@ -109,11 +125,28 @@ To find your chat id: message your bot once, then check
 
 ## Telegram UX
 
-### Slash commands (direct, no LLM)
+### Built-in AI chat (Timo)
+
+Free-text messages from the allowed chat are handled directly by Timo's built-in AI
+(`src/tym/ai.py`) — no external agent required. The LLM receives the current WIB
+date/time, concise conversation history from SQLite `chat_messages`, and the same 7
+deterministic Tym tools used by MCP. It can read the agenda, create/shift/resize/update
+blocks, capture/list/triage inbox items, and must respect conflict suggestions from
+the deterministic core. Replies are plain text, casual Indonesian, and concise; API
+errors produce a friendly fallback message instead of crashing polling.
+
+- Conversation history is per chat id, limited by `AI_HISTORY_LIMIT`, and persists
+  across restarts.
+- `/reset` (alias `/clear`) clears the AI chat history for that chat.
+- Slash commands, inline callbacks, and proactive cards remain deterministic and
+  never call an LLM.
+
+### Slash commands (direct)
 
 - `/today` — renders the latest card, sends it as a new photo, updates `daily_logs.card_message_id`
 - `/now` — active block + remaining minutes, or the next upcoming block
 - `/inbox` — numbered list of all unprocessed inbox items with IDs
+- `/reset` — clears built-in AI conversation history (`/clear` alias)
 - Also `/start` / `/help` for a short reminder.
 
 ### Proactive touchpoints (1-minute tick)
@@ -258,14 +291,15 @@ Tym uses [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
   - Python package metadata (`importlib.metadata.version("tym")`)
 - **Database schema version:** `SCHEMA_VERSION` in
   [`src/tym/db.py`](src/tym/db.py) is stored in SQLite `PRAGMA user_version`
-  (currently `1`). Fresh and pre-versioning databases are initialized/upgraded to v1
-  automatically; Tym refuses to open a database whose `user_version` is newer than the
-  build supports. Bump `SCHEMA_VERSION` whenever tables/columns/indexes change.
+  (currently `2`: v1 core tables + v2 `chat_messages` for AI history). Fresh and older
+  databases are initialized/upgraded automatically via `CREATE TABLE IF NOT EXISTS`;
+  Tym refuses to open a database whose `user_version` is newer than the build supports.
+  Bump `SCHEMA_VERSION` whenever tables/columns/indexes change.
 - **Changelog:** every user-visible change is recorded in
   [`CHANGELOG.md`](CHANGELOG.md) under `Unreleased`; release commits move those entries
   under `[X.Y.Z] - YYYY-MM-DD`.
 - **Git releases:** release commits are tagged with annotated SemVer tags
-  (`vX.Y.Z`, currently `v0.1.0`). Release checklist:
+  (`vX.Y.Z`, currently `v0.2.0`). Release checklist:
   1. Update `CHANGELOG.md` and bump `__version__` in `src/tym/__init__.py`.
   2. Run `uv sync --extra dev --python 3.12 --reinstall-package tym` (refresh package
      metadata after the dynamic version bump), then `uv run pytest` and
@@ -281,7 +315,8 @@ uv run pytest
 
 Tests cover deterministic scheduling/overlap/free windows/conflicts, service and inbox
 behavior, live card sync, the proactive scheduler, inline callbacks, slash commands,
-Telegram request encoding, the FastAPI health/webhook/MCP endpoints, and renderer
+built-in AI chat/tool-calling/history (mocked LLM endpoint), Telegram request encoding,
+the FastAPI health/webhook/MCP endpoints, versioning/DB migration, and renderer
 layout/colors/NOW line. The renderer test writes a sample card to `tests/sample_card.png`.
 
 ## Assets & Licenses

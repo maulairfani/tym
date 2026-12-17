@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     morning_ping_time: str = "08:00"
     evening_ping_time: str = "21:45"
 
+    # Built-in AI chat (OpenAI-compatible Chat Completions endpoint).
+    llm_api_key: str = ""
+    llm_base_url: str = "https://opencode.ai/zen/go/v1"
+    llm_model: str = "deepseek-v4.1-flash"
+    llm_timeout_seconds: float = 60.0
+    ai_history_limit: int = 12
+
     @field_validator("morning_ping_time", "evening_ping_time")
     @classmethod
     def _validate_ping_time(cls, value: str) -> str:
@@ -90,6 +97,10 @@ class Settings(BaseSettings):
     @property
     def bot_configured(self) -> bool:
         return bool(self.telegram_bot_token and self.telegram_chat_id)
+
+    @property
+    def llm_configured(self) -> bool:
+        return bool(self.llm_api_key.strip() and self.llm_base_url.strip() and self.llm_model.strip())
 
 
 @lru_cache(maxsize=1)

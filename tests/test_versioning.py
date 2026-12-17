@@ -58,7 +58,7 @@ def test_database_schema_version_bootstrap_idempotency_and_guard(tmp_path):
     db = Database(tmp_path / "versioned.db")
     assert db.schema_version() == 0  # uninitialised SQLite default
     db.init_schema()
-    assert SCHEMA_VERSION == 1
+    assert SCHEMA_VERSION == 2
     assert db.schema_version() == SCHEMA_VERSION
     db.init_schema()  # idempotent reopen
     assert db.schema_version() == SCHEMA_VERSION
@@ -88,6 +88,26 @@ def test_unversioned_existing_db_is_upgraded_to_current_schema(tmp_path):
     db.init_schema()
     assert db.schema_version() == SCHEMA_VERSION
     assert len(db.blocks_for_date("2026-12-16")) == 1
+
+
+def test_v1_database_migrates_to_v2_and_adds_chat_messages(tmp_path):
+    db = Database(tmp_path / "v1.db")
+    db.init_schema()
+    # Simulate a v1 schema (no chat_messages table, user_version=1)
+    with db.connection() as conn:
+        conn.execute("DROP TABLE chat_messages")
+        conn.execute("PRAGMA user_version = 1")
+        conn.execute(
+            "INSERT INTO time_blocks (block_date, title, start_time, end_time, planned_minutes)"
+            " VALUES ('2026-12-16', 'Legacy block', '09:00', '10:00', 60)"
+        )
+    assert db.schema_version() == 1
+    db.init_schema()
+    assert db.schema_version() == 2
+    assert len(db.blocks_for_date("2026-12-16")) == 1
+    saved = db.add_chat_message("12345", "user", "halo")
+    assert saved["content"] == "halo"
+    assert [m["content"] for m in db.get_chat_messages("12345")] == ["halo"]
 
 
 def test_config_does_not_hardcode_a_second_version():
