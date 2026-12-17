@@ -101,8 +101,18 @@ async def test_edit_text_edit_markup_answer_callback_and_updates():
         captured.append((method, form, request.headers.get("content-type", "")))
         if method == "getUpdates":
             return httpx.Response(200, json={"ok": True, "result": [{"update_id": 1}]})
-        if method in ("setWebhook", "deleteWebhook", "answerCallbackQuery"):
+        if method in (
+            "setWebhook",
+            "deleteWebhook",
+            "answerCallbackQuery",
+            "setMyCommands",
+        ):
             return httpx.Response(200, json={"ok": True, "result": True})
+        if method == "getMyCommands":
+            return httpx.Response(
+                200,
+                json={"ok": True, "result": [{"command": "today", "description": "x"}]},
+            )
         return httpx.Response(200, json={"ok": True, "result": {"message_id": 5}})
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -136,6 +146,42 @@ async def test_edit_text_edit_markup_answer_callback_and_updates():
     assert method == "setWebhook"
     assert form["url"] == ["https://example.com/telegram/webhook"]
     assert await client.delete_webhook() is True
+    await http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_set_and_get_my_commands_encoding():
+    captured: list[tuple[str, dict]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        method = request.url.path.rsplit("/", 1)[-1]
+        captured.append((method, parse_qs(request.content.decode())))
+        if method == "getMyCommands":
+            return httpx.Response(
+                200,
+                json={"ok": True, "result": [{"command": "today", "description": "x"}]},
+            )
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = TelegramClient("TOKEN", "12345", http_client=http)
+    ok = await client.set_my_commands(
+        [
+            ("/today", "Kartu timeline hari ini"),
+            {"command": "new", "description": "Mulai percakapan baru"},
+        ]
+    )
+    assert ok is True
+    method, form = captured[-1]
+    assert method == "setMyCommands"
+    assert json.loads(form["commands"][0]) == [
+        {"command": "today", "description": "Kartu timeline hari ini"},
+        {"command": "new", "description": "Mulai percakapan baru"},
+    ]
+    commands = await client.get_my_commands()
+    assert commands == [{"command": "today", "description": "x"}]
+    assert captured[-1][0] == "getMyCommands"
     await http.aclose()
 
 

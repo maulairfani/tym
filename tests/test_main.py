@@ -99,6 +99,18 @@ def test_webhook_mode_registers_webhook_on_startup(db, fake_telegram: FakeTelegr
         call = fake_telegram.last("set_webhook")
         assert call["url"] == "https://tym.example.com/telegram/webhook"
         assert fake_telegram.calls_of("get_updates") == []
+        menu = fake_telegram.last("set_my_commands")
+        commands = [item["command"] for item in menu["commands"]]
+        assert commands == [
+            "start",
+            "today",
+            "now",
+            "inbox",
+            "new",
+            "status",
+            "help",
+        ]
+        assert all(item["description"] for item in menu["commands"])
 
 
 @pytest.mark.asyncio

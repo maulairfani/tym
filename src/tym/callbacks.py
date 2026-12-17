@@ -6,6 +6,7 @@ import logging
 import math
 from typing import Any
 
+from . import __version__
 from .renderer import format_indonesian_date
 from .scheduling import parse_time
 from .service import TymService
@@ -19,6 +20,17 @@ from .telegram_client import (
 logger = logging.getLogger(__name__)
 
 INBOX_KEYBOARD = inline_keyboard([[("📥 Cek Inbox", "inbox:list")]])
+
+# Telegram slash-command menu (registered via setMyCommands on startup).
+BOT_COMMANDS: list[dict[str, str]] = [
+    {"command": "start", "description": "Mulai Timo & lihat bantuan"},
+    {"command": "today", "description": "Kartu timeline hari ini"},
+    {"command": "now", "description": "Blok aktif atau berikutnya"},
+    {"command": "inbox", "description": "Daftar inbox aktif"},
+    {"command": "new", "description": "Mulai percakapan baru (hapus riwayat AI)"},
+    {"command": "status", "description": "Status Tym & Timo"},
+    {"command": "help", "description": "Cara pakai Timo"},
+]
 
 
 def _nudge_keyboard(block_id: int) -> dict:
@@ -427,10 +439,36 @@ async def handle_callback(callback: dict[str, Any], service: TymService) -> dict
         return {"ok": False, "error": "internal_error", "message": str(exc)}
 
 
+def build_status_message(service: TymService, ai: Any | None = None) -> str:
+    now = service.now()
+    day = now.date().isoformat()
+    blocks = service.db.blocks_for_date(day)
+    done = sum(1 for block in blocks if block.get("status") == "done")
+    inbox_count = service.db.count_unprocessed_inbox()
+    log = service.db.get_daily_log(day)
+    is_locked = bool(log and log.get("is_locked"))
+    if ai is not None:
+        ai_active = bool(getattr(ai, "configured", False))
+        model = getattr(ai, "model", None) or service.settings.llm_model
+    else:
+        ai_active = service.settings.llm_configured
+        model = service.settings.llm_model
+    scheduler_on = service.telegram.configured
+    return (
+        f"📊 Tym v{__version__} — {format_indonesian_date(day)} {now.strftime('%H:%M')} WIB\n"
+        f"🗓 Blok hari ini: {len(blocks)} blok ({done} selesai)\n"
+        f"📥 Inbox aktif: {inbox_count}\n"
+        f"🔒 Status hari: {'terkunci' if is_locked else 'draft'}\n"
+        f"🤖 AI: {'aktif' if ai_active else 'nonaktif'} ({model})\n"
+        f"📡 Telegram: {service.settings.telegram_mode}\n"
+        f"🔔 Scheduler: {'aktif' if scheduler_on else 'nonaktif'}"
+    )
+
+
 async def handle_slash_command(
-    text: str, chat_id: Any, service: TymService
+    text: str, chat_id: Any, service: TymService, ai: Any | None = None
 ) -> dict[str, Any]:
-    """Handle /today, /now, /inbox (plus /start and /help) directly."""
+    """Handle /today, /now, /inbox, /new, /status, /reset, /start, /help directly."""
     raw = (text or "").strip()
     if not raw.startswith("/"):
         return {"ok": False, "error": "not_a_command"}
@@ -455,15 +493,20 @@ async def handle_slash_command(
         result = await _send_message(service, chat_id, message)
         return {**result, "command": "/inbox", "items": items}
 
-    if command in ("/reset", "/clear"):
+    if command in ("/reset", "/clear", "/new"):
         cleared = service.db.clear_chat_history(str(chat_id))
         result = await _send_message(
             service,
             chat_id,
-            f"🧹 Riwayat chat AI dihapus ({cleared} pesan).",
+            f"🧹 Sesi baru dimulai. Riwayat chat AI dihapus ({cleared} pesan).",
             parse_mode=None,
         )
         return {**result, "command": command, "cleared": cleared}
+
+    if command == "/status":
+        message = build_status_message(service, ai)
+        result = await _send_message(service, chat_id, message, parse_mode=None)
+        return {**result, "command": "/status"}
 
     if command in ("/start", "/help"):
         message = (
@@ -472,7 +515,9 @@ async def handle_slash_command(
             "/today — kirim kartu timeline hari ini\n"
             "/now — blok aktif atau berikutnya\n"
             "/inbox — daftar inbox aktif\n"
-            "/reset — hapus riwayat chat AI\n\n"
+            "/new — mulai percakapan baru dengan AI\n"
+            "/status — status Tym & Timo\n"
+            "/help — bantuan ini\n\n"
             "Chat bebas langsung ke Timo untuk atur jadwal, atau pakai tombol "
             "inline di kartu & nudge."
         )
@@ -514,7 +559,7 @@ async def process_update(
             return {"ok": True, "ignored": True, "reason": "chat_not_allowed"}
         text = message.get("text") or ""
         if isinstance(text, str) and text.startswith("/"):
-            return await handle_slash_command(text, chat_id, service)
+            return await handle_slash_command(text, chat_id, service, ai)
         clean_text = text.strip() if isinstance(text, str) else ""
         if clean_text and ai is not None and getattr(ai, "configured", False):
             try:

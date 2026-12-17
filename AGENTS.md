@@ -50,9 +50,10 @@ Generated/ignored files: `.venv/`, `data/tym.db*`, `tests/sample_card.png`, cach
 - `src/tym/telegram_client.py` — async httpx Bot API wrapper, keyboards,
   `escape_markdown` (legacy Markdown), `TelegramError`.
 - `src/tym/callbacks.py` — inline callback router, slash commands (including
-  `/reset`/`/clear`), `process_update(update, service, ai=None)` (chat allowlist; free
-  text routed to built-in AI). `callback_data` formats live here; keyboards also live
-  in `scheduler.py`.
+  `/new`, `/reset`/`/clear`, `/status`), `BOT_COMMANDS` menu definition,
+  `process_update(update, service, ai=None)` (chat allowlist; free text routed to
+  built-in AI). `callback_data` formats live here; keyboards also live in
+  `scheduler.py`.
 - `src/tym/ai.py` — `TymAI`: OpenAI-compatible Chat Completions client + tool-calling
   loop over the 7 deterministic service operations, system prompt with current WIB
   time, per-chat SQLite history, plain-text replies. Only parses language; never
@@ -151,7 +152,10 @@ for card sync, so nanobot's MCP config must pass `TELEGRAM_BOT_TOKEN`,
   `/health` reports `ai_configured`. `/reset` / `/clear` delete chat history.
 - Slash commands (no LLM): `/today`
   (new photo + update `card_message_id`), `/now` (active + remaining minutes, else
-  next upcoming), `/inbox` (numbered with IDs), `/reset`/`/clear`, `/start`/`/help`.
+  next upcoming), `/inbox` (numbered with IDs), `/new` (`/reset`/`/clear` aliases
+  clear AI history), `/status` (version/date/blocks/inbox/AI/Telegram/scheduler),
+  `/start`/`/help`. Startup registers `BOT_COMMANDS` via Telegram `setMyCommands`
+  so the blue Menu / `/` autocomplete shows them.
 - Callback data must stay ≤64 bytes. Dynamic text uses legacy Markdown, so escape
   title/content with `escape_markdown`. Captions max 1024 chars, messages 4096.
 
@@ -193,7 +197,7 @@ for card sync, so nanobot's MCP config must pass `TELEGRAM_BOT_TOKEN`,
 
 ## Versioning & git rules (important)
 
-- SemVer; current version **0.2.0**, single source of truth `__version__` in
+- SemVer; current version **0.3.0**, single source of truth `__version__` in
   `src/tym/__init__.py`. `pyproject.toml` uses Hatch dynamic version from that file —
   never hardcode version anywhere else (FastAPI, MCP, health all import `__version__`).
 - Runtime surfaces: `tym --version` / `tym-mcp --version`, `/health` (`version`,
@@ -207,8 +211,8 @@ for card sync, so nanobot's MCP config must pass `TELEGRAM_BOT_TOKEN`,
   - patch = backward-compatible fixes,
   - minor (0.x can break) = features/breaking changes,
   - major (1.0+) = breaking public contracts (MCP schema, callback data, routes).
-- Releases are committed and annotated-tagged `vX.Y.Z` (`v0.1.0`, `v0.1.1`, `v0.2.0`
-  exist; repo is pushed to origin). Do not push to `main` unless the owner explicitly
+- Releases are committed and annotated-tagged `vX.Y.Z` (`v0.1.0`, `v0.1.1`, `v0.2.0`,
+  `v0.3.0` exist; repo is pushed to origin). Do not push to `main` unless the owner explicitly
   asks. Deploy target on this VPS: `/opt/tym` on port **8770** (8765/8766/8768 are
   nanobot WebUIs), systemd `tym.service` as user `tym`, DB `/opt/tym/data/tym.db`
   owned `tym:tym`; `/opt/tym/.env` is `640 root:tym` and holds Telegram + LLM creds

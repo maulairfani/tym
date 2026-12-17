@@ -155,6 +155,46 @@ class FakeTelegram:
         )
         return True
 
+    async def set_my_commands(
+        self,
+        commands: list[dict[str, str] | tuple[str, str]],
+        *,
+        scope: dict | None = None,
+        language_code: str | None = None,
+    ) -> bool:
+        normalized = []
+        for item in commands:
+            if isinstance(item, dict):
+                normalized.append(
+                    {
+                        "command": str(item.get("command", "")).lstrip("/").lower(),
+                        "description": str(item.get("description", "")),
+                    }
+                )
+            else:
+                normalized.append(
+                    {
+                        "command": str(item[0]).lstrip("/").lower(),
+                        "description": str(item[1]),
+                    }
+                )
+        self._record(
+            "set_my_commands",
+            commands=normalized,
+            scope=scope,
+            language_code=language_code,
+        )
+        return True
+
+    async def get_my_commands(
+        self,
+        *,
+        scope: dict | None = None,
+        language_code: str | None = None,
+    ) -> list[dict[str, str]]:
+        calls = self.calls_of("set_my_commands")
+        return list(calls[-1]["commands"]) if calls else []
+
     async def get_updates(
         self,
         *,

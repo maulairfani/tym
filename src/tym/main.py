@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from . import __version__
 from . import mcp_server as mcp_module
 from .ai import TymAI
-from .callbacks import process_update
+from .callbacks import BOT_COMMANDS, process_update
 from .config import Settings, get_settings
 from .db import Database
 from .scheduler import create_scheduler
@@ -101,6 +101,14 @@ def create_app(
                 app.state.scheduler = scheduler
 
             if enable_telegram and service.telegram.configured:
+                try:
+                    await service.telegram.set_my_commands(BOT_COMMANDS)
+                    logger.info(
+                        "Registered Telegram command menu (%d commands)",
+                        len(BOT_COMMANDS),
+                    )
+                except TelegramError as exc:
+                    logger.warning("Failed to register Telegram command menu: %s", exc)
                 if resolved.telegram_mode == "webhook":
                     if resolved.webhook_base_url:
                         webhook_url = (

@@ -66,7 +66,7 @@ uv run tym
 - the APScheduler 1-minute tick (Morning 08:00, T-10m nudges, Evening 21:45 WIB)
 - the Telegram long-polling loop (default; no public HTTPS required)
 
-`tym --version` and `tym-mcp --version` print the installed version (currently `0.2.0`).
+`tym --version` and `tym-mcp --version` print the installed version (currently `0.3.0`).
 
 Health check: `curl http://127.0.0.1:8765/health`
 
@@ -141,13 +141,20 @@ errors produce a friendly fallback message instead of crashing polling.
 - Slash commands, inline callbacks, and proactive cards remain deterministic and
   never call an LLM.
 
-### Slash commands (direct)
+### Slash commands & Telegram menu (direct)
 
+On startup Tym registers Timo's command menu via `setMyCommands`, so the blue
+**Menu** button / `/` autocomplete in Telegram shows:
+
+- `/start` — start Timo & show short help
 - `/today` — renders the latest card, sends it as a new photo, updates `daily_logs.card_message_id`
 - `/now` — active block + remaining minutes, or the next upcoming block
 - `/inbox` — numbered list of all unprocessed inbox items with IDs
-- `/reset` — clears built-in AI conversation history (`/clear` alias)
-- Also `/start` / `/help` for a short reminder.
+- `/new` — starts a fresh AI conversation (clears chat history; `/reset` and `/clear` aliases also work)
+- `/status` — shows Tym version, WIB time, today's blocks, inbox count, AI status/model, Telegram mode, scheduler state
+- `/help` — short usage reminder
+
+If Telegram still shows an old menu, close and reopen the chat with Timo (or restart the Telegram app).
 
 ### Proactive touchpoints (1-minute tick)
 
@@ -299,7 +306,7 @@ Tym uses [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
   [`CHANGELOG.md`](CHANGELOG.md) under `Unreleased`; release commits move those entries
   under `[X.Y.Z] - YYYY-MM-DD`.
 - **Git releases:** release commits are tagged with annotated SemVer tags
-  (`vX.Y.Z`, currently `v0.2.0`). Release checklist:
+  (`vX.Y.Z`, currently `v0.3.0`). Release checklist:
   1. Update `CHANGELOG.md` and bump `__version__` in `src/tym/__init__.py`.
   2. Run `uv sync --extra dev --python 3.12 --reinstall-package tym` (refresh package
      metadata after the dynamic version bump), then `uv run pytest` and

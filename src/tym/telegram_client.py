@@ -305,6 +305,50 @@ class TelegramClient:
         )
         return result or []
 
+    async def set_my_commands(
+        self,
+        commands: list[dict[str, str] | tuple[str, str]],
+        *,
+        scope: dict | None = None,
+        language_code: str | None = None,
+    ) -> bool:
+        """Register the Telegram slash-command menu (setMyCommands)."""
+        normalized: list[dict[str, str]] = []
+        for item in commands:
+            if isinstance(item, dict):
+                command = str(item.get("command", ""))
+                description = str(item.get("description", ""))
+            else:
+                command = str(item[0])
+                description = str(item[1])
+            normalized.append(
+                {
+                    "command": command.lstrip("/").lower(),
+                    "description": description,
+                }
+            )
+        result = await self.call(
+            "setMyCommands",
+            {
+                "commands": normalized,
+                "scope": scope,
+                "language_code": language_code,
+            },
+        )
+        return bool(result)
+
+    async def get_my_commands(
+        self,
+        *,
+        scope: dict | None = None,
+        language_code: str | None = None,
+    ) -> list[dict[str, str]]:
+        result = await self.call(
+            "getMyCommands",
+            {"scope": scope, "language_code": language_code},
+        )
+        return result or []
+
     async def set_webhook(
         self,
         url: str,

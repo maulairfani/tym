@@ -299,9 +299,27 @@ async def test_slash_today_now_inbox_help(
     result = await handle_slash_command("/inbox", 12345, service)
     assert "Inbox kosong." in result["text"]
 
+    # /new clears AI history, /status reports runtime status
+    service.db.add_chat_message("12345", "user", "halo")
+    service.db.add_chat_message("12345", "assistant", "hai")
+    result = await handle_slash_command("/new", 12345, service)
+    assert result["ok"] is True
+    assert result["cleared"] == 2
+    assert "Sesi baru dimulai" in result["text"]
+    assert service.db.get_chat_messages("12345") == []
+
+    fake_ai = type("AI", (), {"configured": True, "model": "test-model", "handle_message": None})()
+    result = await handle_slash_command("/status", 12345, service, ai=fake_ai)
+    assert result["ok"] is True
+    assert "Tym v" in result["text"]
+    assert "AI: aktif (test-model)" in result["text"]
+    assert "Telegram: polling" in result["text"]
+    assert fake_telegram.last("send_message")["parse_mode"] is None
+
     # /help and unknown
     result = await handle_slash_command("/help", 12345, service)
     assert "/today" in result["text"] and "/now" in result["text"] and "/inbox" in result["text"]
+    assert "/new" in result["text"] and "/status" in result["text"]
     result = await handle_slash_command("/whatever", 12345, service)
     assert "tidak dikenal" in result["text"]
     assert (await handle_slash_command("hello", 12345, service))["error"] == "not_a_command"
