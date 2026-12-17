@@ -185,6 +185,15 @@ async def test_network_error_becomes_telegram_error():
     await http.aclose()
 
 
+def test_httpx_request_loggers_are_warning_or_higher():
+    import logging
+
+    from tym import telegram_client  # noqa: F401
+
+    for name in ("httpx", "httpcore"):
+        assert logging.getLogger(name).level >= logging.WARNING
+
+
 def test_keyboard_helpers_and_markdown_escape():
     keyboard = inline_keyboard(
         [

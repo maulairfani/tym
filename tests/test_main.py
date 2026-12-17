@@ -34,7 +34,7 @@ def test_health_endpoint(service: TymService):
         body = response.json()
         assert body["status"] == "ok"
         assert body["service"] == "tym"
-        assert body["version"] == "0.1.0"
+        assert body["version"] == __version__
         assert body["schema_version"] == 1
         assert body["date"] == "2026-12-16"
         assert body["time_wib"].startswith("2026-12-16T10:00:00")

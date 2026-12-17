@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-17
+
+### Fixed
+
+- Prevent Telegram bot tokens from leaking into logs: `httpx`/`httpcore` request
+  loggers are capped at WARNING because their INFO request lines include the full
+  Bot API URL (and therefore the bot token).
+
 ## [0.1.0] - 2026-12-16
 
 ### Added
@@ -42,5 +50,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scheduler touchpoints, callbacks, slash commands, Telegram request encoding,
   FastAPI endpoints, MCP schemas/tools, renderer output, and versioning.
 
-[Unreleased]: https://github.com/maulairfani/tym/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/maulairfani/tym/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/maulairfani/tym/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/maulairfani/tym/releases/tag/v0.1.0

@@ -11,6 +11,11 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+# httpx logs every request URL at INFO level; bot API URLs embed the bot token.
+# Keep request logs quiet so tokens never leak into journald/stdout logs.
+for _http_logger_name in ("httpx", "httpcore"):
+    logging.getLogger(_http_logger_name).setLevel(logging.WARNING)
+
 TELEGRAM_API_BASE = "https://api.telegram.org"
 
 

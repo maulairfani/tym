@@ -181,7 +181,10 @@ for card sync, so nanobot's MCP config must pass `TELEGRAM_BOT_TOKEN`,
   `schema_version`), `/` (`version`), OpenAPI `info.version`, MCP
   `serverInfo.version`, package metadata.
 - Keep `CHANGELOG.md` (Keep a Changelog) updated for user-visible changes; add under
-  `[Unreleased]`, move on release. Bump version:
+  `[Unreleased]`, move on release. After bumping `__version__`, reinstall the
+  editable package metadata with
+  `uv sync --extra dev --python 3.12 --reinstall-package tym` (plain `uv sync` may
+  not notice the dynamic version change). Bump version:
   - patch = backward-compatible fixes,
   - minor (0.x can break) = features/breaking changes,
   - major (1.0+) = breaking public contracts (MCP schema, callback data, routes).

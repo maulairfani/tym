@@ -61,7 +61,7 @@ uv run tym
 - the APScheduler 1-minute tick (Morning 08:00, T-10m nudges, Evening 21:45 WIB)
 - the Telegram long-polling loop (default; no public HTTPS required)
 
-`tym --version` and `tym-mcp --version` print the installed version (currently `0.1.0`).
+`tym --version` and `tym-mcp --version` print the installed version (currently `0.1.1`).
 
 Health check: `curl http://127.0.0.1:8765/health`
 
@@ -267,7 +267,9 @@ Tym uses [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
 - **Git releases:** release commits are tagged with annotated SemVer tags
   (`vX.Y.Z`, currently `v0.1.0`). Release checklist:
   1. Update `CHANGELOG.md` and bump `__version__` in `src/tym/__init__.py`.
-  2. Run `uv sync --extra dev && uv run pytest` (and `uv run ruff check src tests`).
+  2. Run `uv sync --extra dev --python 3.12 --reinstall-package tym` (refresh package
+     metadata after the dynamic version bump), then `uv run pytest` and
+     `uv run ruff check src tests`.
   3. Commit, then `git tag -a vX.Y.Z -m "Tym vX.Y.Z"`.
   4. Push the branch and tag according to your remote policy (`git push origin vX.Y.Z`).
 
